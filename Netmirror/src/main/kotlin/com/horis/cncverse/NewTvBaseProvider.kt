@@ -13,7 +13,7 @@ abstract class NewTvBaseProvider(
 
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
     override var lang = "hi"
-    override var mainUrl = "https://net52.cc"
+    override var mainUrl = "https://net11.cc"
     override val hasMainPage = true
 
     protected open fun buildPosterUrl(template: String?, id: String): String? {
