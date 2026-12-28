@@ -1,0 +1,18 @@
+﻿[
+    {
+        "iconUrl": "https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/master/Netmirror/logo.jpeg",
+        "fileHash": "sha256-e3d7cf35d998fa589c1e1659ce64ec4dcc059499b74f14eec078f9c524afd3a9",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/benzntech/NetMirror-Extension.git",
+        "fileSize": 83717,
+        "status": 1,
+        "language": "hi",
+        "authors": ["Sushan64"],
+        "tvTypes": ["Movie", "TvSeries"],
+        "version": 48,
+        "internalName": "Netmirror",
+        "description": "Web-chain endpoints (v48) — requires one-time login",
+        "url": "https://raw.githubusercontent.com/benzntech/NetMirror-Extension/web-chain-v48/Netmirror/build/Netmirror.cs3",
+        "name": "Netmirror"
+    }
+]
