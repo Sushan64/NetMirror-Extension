@@ -11,11 +11,11 @@ Cloud Stream ( To install : [View Docs](https://recloudstream.github.io/csdocs/)
 
 ### To Install Repo
 
-1) Manual Install (Copy and Paste in add Repo of Cloud Stream) :
+1) Manual Install (Copy and Paste in add Repo of Cloud Stream). `v49.json` is the pinned, cache-safe manifest; `repo.json` tracks the latest build:
 
-        https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/repo.json
+        https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/v49.json
 
-> **v48 web-chain build:** the old NewTV API (`tv.imgcdn.kim`) is dead, so v48 uses the live web chain (`net11.cc` → `net90.cc` → `mXX.makhi23.top` CDN). The first time a provider needs an authenticated request, CloudStream opens a one-time login WebView; after signing in there, the session cookies are stored on the device and reused.
+> **v49 web-chain build:** the old NewTV API (`tv.imgcdn.kim`) is dead, so this extension uses the live web chain (`net11.cc` → `net90.cc` → `mXX.makhi23.top` CDN). The first time a provider needs an authenticated request, CloudStream opens a one-time login WebView; after signing in there, the session cookies are stored on the device and reused. If a TV WebView cannot get past the browser check, save a signed-in browser's raw `Cookie` header (containing `t_hash_p` and `user_token`) to `Android/data/com.lagradost.cloudstream3/files/netmirror_cookie.txt`; v49 imports it into private prefs and removes the file.
 
 ### License
 [![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](http://www.gnu.org/licenses/gpl-3.0.en.html)
