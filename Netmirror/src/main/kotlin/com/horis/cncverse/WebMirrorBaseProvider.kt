@@ -165,7 +165,7 @@ abstract class WebMirrorBaseProvider(
                 ) {
                     posterUrl = card.poster
                     year = meta.year
-                    score = meta.score?.let { Score.from10(it) }
+                    score = meta.score?.let { Score.from100(it) }
                 }
             }
             if (results.isNotEmpty()) {
@@ -405,7 +405,7 @@ abstract class WebMirrorBaseProvider(
                 year = data.year?.toIntOrNull()
                 tags = genre?.takeIf { it.isNotEmpty() } ?: data.thismovieis?.split(",")?.map(String::trim)?.filter(String::isNotEmpty)
                 actors = cast
-                score = Score.from10(data.match?.replace("% match", "")?.toDoubleOrNull()?.toString())
+                score = Score.from100(data.match?.substringBefore("%")?.trim()?.toDoubleOrNull())
                 this.duration = convertRuntimeToMinutes(data.runtime.orEmpty())
                 this.recommendations = recommendations
             }
@@ -417,7 +417,7 @@ abstract class WebMirrorBaseProvider(
                 year = data.year?.toIntOrNull()
                 tags = genre
                 actors = cast
-                score = Score.from10(data.match?.replace("% match", "")?.toDoubleOrNull()?.toString())
+                score = Score.from100(data.match?.substringBefore("%")?.trim()?.toDoubleOrNull())
                 this.duration = convertRuntimeToMinutes(data.runtime.orEmpty())
                 this.recommendations = recommendations
             }
