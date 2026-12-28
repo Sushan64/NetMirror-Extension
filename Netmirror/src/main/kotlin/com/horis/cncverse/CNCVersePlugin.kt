@@ -27,6 +27,9 @@ open class CNCVersePlugin : Plugin() {
     }
 
     companion object {
+        @Volatile
+        private var loginDialogShowing = false
+
         /**
          * Opens net11.cc in a WebView dialog. After the user signs in (Google/OTP),
          * the session cookies (t_hash_p, user_token, t_hash) are captured and stored.
@@ -34,9 +37,12 @@ open class CNCVersePlugin : Plugin() {
          */
         fun openLogin(activity: Activity?) {
             val ctx = activity ?: CommonActivity.activity ?: return
+            if (loginDialogShowing) return
+            loginDialogShowing = true
             val handler = Handler(Looper.getMainLooper())
             handler.post {
                 val dialog = Dialog(ctx)
+                dialog.setOnDismissListener { loginDialogShowing = false }
                 val layout = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
                 val web = WebView(ctx)
                 layout.addView(

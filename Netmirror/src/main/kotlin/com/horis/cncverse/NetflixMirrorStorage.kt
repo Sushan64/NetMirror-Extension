@@ -2,8 +2,10 @@ package com.horis.cncverse
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.io.File
 
 object NetflixMirrorStorage {
+    private const val IMPORT_FILE = "netmirror_cookie.txt"
     private lateinit var context: Context
     private lateinit var prefs: SharedPreferences
 
@@ -43,7 +45,19 @@ object NetflixMirrorStorage {
             .apply()
     }
 
-    fun getWebCookie(): String? = prefs.getString("web_cookie", null)
+    fun getWebCookie(): String? {
+        val stored = prefs.getString("web_cookie", null)
+        if (isLoginCookie(stored)) return stored
+        // Side-load fallback (v49): if the in-app WebView cannot get past the
+        // net11.cc browser check on a TV, a signed-in browser's Cookie header can be
+        // dropped into Android/data/com.lagradost.cloudstream3/files/netmirror_cookie.txt.
+        val imported = readImportedCookie()
+        if (imported != null) {
+            saveWebCookie(imported)
+            return imported
+        }
+        return stored
+    }
 
     fun getWebCookieTimestamp(): Long = prefs.getLong("web_cookie_ts", 0L)
 
@@ -51,9 +65,25 @@ object NetflixMirrorStorage {
         prefs.edit().remove("web_cookie").remove("web_cookie_ts").apply()
     }
 
-    /** True when the stored cookie carries the login pair needed by post.php / play.php. */
-    fun hasLoginCookies(): Boolean {
-        val c = getWebCookie() ?: return false
-        return c.contains("t_hash_p=") && c.contains("user_token=")
+    private fun isLoginCookie(c: String?): Boolean =
+        c != null && c.contains("t_hash_p=") && c.contains("user_token=")
+
+    private fun readImportedCookie(): String? {
+        return try {
+            val dir = context.getExternalFilesDir(null) ?: return null
+            val file = File(dir, IMPORT_FILE)
+            if (!file.isFile) return null
+            var text = file.readText().trim()
+            if (text.startsWith("Cookie:", ignoreCase = true)) text = text.substring(7).trim()
+            text = text.lines().firstOrNull()?.trim().orEmpty()
+            if (!isLoginCookie(text)) return null
+            runCatching { file.delete() }
+            text
+        } catch (_: Throwable) {
+            null
+        }
     }
+
+    /** True when the stored cookie carries the login pair needed by post.php / play.php. */
+    fun hasLoginCookies(): Boolean = isLoginCookie(getWebCookie())
 }
