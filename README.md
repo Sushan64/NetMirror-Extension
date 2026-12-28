@@ -13,7 +13,9 @@ Cloud Stream ( To install : [View Docs](https://recloudstream.github.io/csdocs/)
 
 1) Manual Install (Copy and Paste in add Repo of Cloud Stream) :
 
-        https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/builds/Netflix.json
+        https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/repo.json
+
+> **v48 web-chain build:** the old NewTV API (`tv.imgcdn.kim`) is dead, so v48 uses the live web chain (`net11.cc` → `net90.cc` → `mXX.makhi23.top` CDN). The first time a provider needs an authenticated request, CloudStream opens a one-time login WebView; after signing in there, the session cookies are stored on the device and reused.
 
 ### License
 [![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](http://www.gnu.org/licenses/gpl-3.0.en.html)
