@@ -61,6 +61,19 @@ object NetflixMirrorStorage {
 
     fun getWebCookieTimestamp(): Long = prefs.getLong("web_cookie_ts", 0L)
 
+    // ---- cached display titles for web-home cards (post.php?id=...) ----
+    fun getHomeTitle(id: String): String? =
+        prefs.getString("home_title_$id", null)?.takeIf { it.isNotBlank() }
+
+    fun saveHomeTitles(titles: Map<String, String>) {
+        if (titles.isEmpty()) return
+        val editor = prefs.edit()
+        titles.forEach { (id, title) ->
+            if (id.isNotBlank() && title.isNotBlank()) editor.putString("home_title_$id", title)
+        }
+        editor.apply()
+    }
+
     fun clearWebCookie() {
         prefs.edit().remove("web_cookie").remove("web_cookie_ts").apply()
     }

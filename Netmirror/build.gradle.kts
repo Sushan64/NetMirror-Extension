@@ -1,5 +1,5 @@
 ﻿// use an integer for version numbers
-version = 49
+version = 50
 
 android {
     buildFeatures {
@@ -17,7 +17,7 @@ cloudstream {
     language = "hi"
     // All of these properties are optional, you can safely remove them
 
-    description = "Netflix, PrimeVideo, Disney+ Hotstar via the live web chain (v49)"
+    description = "Netflix, PrimeVideo, Disney+ Hotstar via the live web chain (v50)"
     authors = listOf("Sushan64")
 
     /**

@@ -4,6 +4,16 @@ import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.CommonActivity
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.utils.AppUtils.toJson
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
@@ -27,6 +37,9 @@ abstract class WebMirrorBaseProvider(
         const val PLAY_BASE = "https://net90.cc"
         const val IMG_BASE = "https://imgcdn.kim"
         const val CDN_REFERER = "$PLAY_BASE/"
+
+        // Used only for the bounded parallel title lookup of web-home cards.
+        private val homeClient by lazy { OkHttpClient() }
     }
 
     override var mainUrl = WEB_BASE
@@ -36,6 +49,18 @@ abstract class WebMirrorBaseProvider(
 
     /** per-provider display hint for the home page row, e.g. "Netflix" */
     protected abstract fun homeTitle(): String
+
+    /** net11.cc OTT selector cookie for this provider's web home. */
+    protected open fun homeOtt(): String? = when (homeTitle()) {
+        "Netflix" -> "nf"
+        "Prime Video" -> "pv"
+        "Hotstar" -> "hs"
+        "Disney+" -> "dp"
+        else -> null
+    }
+
+    private data class WebHomeCard(val id: String, val poster: String, val rank: Int? = null)
+    private data class WebHomeRow(val title: String, val cards: List<WebHomeCard>)
 
     private fun baseHeaders(extra: Map<String, String> = emptyMap()): Map<String, String> {
         val map = mutableMapOf(
@@ -51,16 +76,34 @@ abstract class WebMirrorBaseProvider(
 
     private fun poster(id: String) = "$IMG_BASE/poster/h/$id.jpg"
 
+    private fun cleanHtmlTitle(raw: String): String = raw
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&nbsp;", " ")
+        .replace(Regex("<[^>]+>"), "")
+        .trim()
+
+    /**
+     * net11.cc renders the real home rows (same order, row names and card order as
+     * the website) as server HTML once the login + ott cookies are present. The
+     * card DOM only carries ids and a placeholder aria-label, so titles are resolved
+     * from post.php?id=... in a small bounded parallel batch and cached in prefs.
+     */
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? {
-        // The web /home HTML is Cloudflare-gated for plain HTTP; use the JSON
-        // endpoints instead: a few rows built from popular searches is not possible,
-        // so we surface curated lists via search on genre keywords.
-        val rows = listOf(
-            "a", "the", "love", "king", "indian"
-        )
+        if (page > 1) return null
+
+        val webRows = try { fetchWebHomeRows() } catch (_: Exception) { emptyList() }
+        if (webRows.isNotEmpty()) {
+            return newHomePageResponse(webRows, hasNext = false)
+        }
+
+        // Fallback when not logged in / the web home is unavailable: keep the
+        // provider usable with the public search endpoint.
+        val keywords = listOf("a", "the", "love", "king", "indian")
         val items = ArrayList<HomePageList>()
-        for (kw in rows) {
-            if (page > 1) break
+        for (kw in keywords) {
             try {
                 val res = app.get(
                     "$WEB_BASE/search.php?s=${URLEncoder.encode(kw, "UTF-8")}",
@@ -74,13 +117,157 @@ abstract class WebMirrorBaseProvider(
                     }
                 }
                 if (results.isNotEmpty()) {
-                    items.add(HomePageList("NetMirror — \"$kw\"", results, isHorizontalImages = false))
+                    items.add(HomePageList("NetMirror \u2014 \"$kw\"", results, isHorizontalImages = false))
                 }
             } catch (_: Exception) {
                 // skip failed row
             }
         }
         return newHomePageResponse(items, hasNext = false)
+    }
+
+    private suspend fun fetchWebHomeRows(): List<HomePageList> {
+        val rawCookie = NetflixMirrorStorage.getWebCookie()?.takeIf { it.isNotBlank() }
+        val cookie = rawCookie?.let { withHomeOtt(it) }
+        val headers = mutableMapOf(
+            "User-Agent" to USER_AGENT,
+            "Referer" to "$WEB_BASE/home",
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language" to "en-US,en;q=0.9"
+        )
+        if (cookie != null) headers["Cookie"] = cookie
+
+        val html = app.get("$WEB_BASE/home", headers = headers).text
+        val rows = parseWebHomeRows(html)
+        if (rows.isEmpty()) return emptyList()
+
+        val uniqueCards = rows.flatMap { it.cards }.distinctBy { it.id }
+        val titles = resolveHomeTitles(uniqueCards)
+        if (titles.isEmpty()) return emptyList()
+
+        val out = ArrayList<HomePageList>(rows.size)
+        for (row in rows) {
+            val isTop10 = row.title.startsWith("Top 10", ignoreCase = true)
+            val results = row.cards.mapNotNull { card ->
+                val title = titles[card.id] ?: return@mapNotNull null
+                val display = if (isTop10 && card.rank != null) "${card.rank}. $title" else title
+                newAnimeSearchResponse(display, WebId(card.id).toJson()) {
+                    posterUrl = card.poster
+                }
+            }
+            if (results.isNotEmpty()) {
+                out.add(
+                    HomePageList(
+                        name = row.title,
+                        list = results,
+                        // Regular web rows are 16:9 landscape cards; Top 10 rows are portrait posters.
+                        isHorizontalImages = !isTop10
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private fun withHomeOtt(rawCookie: String): String {
+        val ott = homeOtt()?.takeIf { it.isNotBlank() } ?: return rawCookie
+        val stripped = rawCookie.split(";")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("ott=") }
+            .joinToString("; ")
+        return if (stripped.isEmpty()) "ott=$ott" else "$stripped; ott=$ott"
+    }
+
+    private fun parseWebHomeRows(html: String): List<WebHomeRow> {
+        val rowMarker = "<div class=\"lolomoRow "
+        val starts = ArrayList<Int>()
+        var pos = html.indexOf(rowMarker)
+        while (pos >= 0) {
+            starts.add(pos)
+            pos = html.indexOf(rowMarker, pos + rowMarker.length)
+        }
+        if (starts.isEmpty()) return emptyList()
+
+        val titleRegex = Regex("<div class=\"row-header-title\">(.*?)</div>", RegexOption.DOT_MATCHES_ALL)
+        val cardStartRegex = Regex("<div class=\"slider-item[^\"]*\"[^>]*?data-post=\"([A-Za-z0-9]+)\"")
+        val imageRegex = Regex("(?:data-src|src)=\"(https://imgcdn\\.kim/[^\"]+)\"")
+
+        val rows = ArrayList<WebHomeRow>()
+        for (i in starts.indices) {
+            val end = if (i + 1 < starts.size) starts[i + 1] else html.length
+            val part = html.substring(starts[i], end)
+            val rowTitle = titleRegex.find(part)?.groupValues?.get(1)?.let { cleanHtmlTitle(it) }
+                ?.takeIf { it.isNotBlank() } ?: continue
+
+            val cardMatches = cardStartRegex.findAll(part).toList()
+            if (cardMatches.isEmpty()) continue
+
+            val isTop10 = rowTitle.startsWith("Top 10", ignoreCase = true)
+            val cards = cardMatches.mapIndexedNotNull { index, match ->
+                val id = match.groupValues[1]
+                if (id.length < 4) return@mapIndexedNotNull null
+                val cardEnd = if (index + 1 < cardMatches.size) cardMatches[index + 1].range.first else part.length
+                val cardHtml = part.substring(match.range.first, cardEnd)
+                val image = imageRegex.find(cardHtml)?.groupValues?.get(1)
+                    ?: "$IMG_BASE/poster/341/$id.jpg"
+                WebHomeCard(
+                    id = id,
+                    poster = if (image.startsWith("//")) "https:$image" else image,
+                    rank = if (isTop10) index + 1 else null
+                )
+            }.distinctBy { it.id }
+
+            if (cards.isNotEmpty()) rows.add(WebHomeRow(rowTitle, cards))
+        }
+        return rows
+    }
+
+    private suspend fun resolveHomeTitles(cards: List<WebHomeCard>): Map<String, String> {
+        val cached = HashMap<String, String>()
+        val missing = ArrayList<String>()
+        for (card in cards) {
+            val known = NetflixMirrorStorage.getHomeTitle(card.id)
+            if (known != null) cached[card.id] = known else missing.add(card.id)
+        }
+        if (missing.isEmpty()) return cached
+
+        val semaphore = Semaphore(20)
+        val fetched = coroutineScope {
+            missing.map { id ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val title = fetchPostTitle(id)
+                        if (title != null) id to title else null
+                    }
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        if (fetched.isNotEmpty()) NetflixMirrorStorage.saveHomeTitles(fetched)
+        cached.putAll(fetched)
+        return cached
+    }
+
+    private suspend fun fetchPostTitle(id: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val cookie = NetflixMirrorStorage.getWebCookie()
+            val builder = Request.Builder()
+                .url("$WEB_BASE/post.php?id=$id")
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", "$WEB_BASE/home")
+                .header("Accept", "application/json, text/plain, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
+            if (!cookie.isNullOrBlank()) builder.header("Cookie", cookie)
+            homeClient.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank() || !body.trimStart().startsWith("{")) return@use null
+                val json = JSONObject(body)
+                if (json.optString("status") != "y") return@use null
+                json.optString("title").takeIf { it.isNotBlank() && it != "null" }
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
