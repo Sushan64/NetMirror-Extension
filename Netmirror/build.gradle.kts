@@ -1,5 +1,5 @@
-// use an integer for version numbers
-version = 47
+﻿// use an integer for version numbers
+version = 48
 
 android {
     buildFeatures {
@@ -35,3 +35,4 @@ cloudstream {
 
     iconUrl = "https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/master/Netmirror/logo.jpeg"
 }
+

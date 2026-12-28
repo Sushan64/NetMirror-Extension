@@ -2,10 +2,11 @@ package com.horis.cncverse
 
 import android.content.Context
 
-class NetflixMirrorProvider : NewTvBaseProvider(
-    name = "Netflix",
-    ott = "nf"
+class NetflixMirrorProvider : WebMirrorBaseProvider(
+    name = "Netflix"
 ) {
+    override fun homeTitle(): String = "Netflix"
+
     companion object {
         var context: Context? = null
     }
