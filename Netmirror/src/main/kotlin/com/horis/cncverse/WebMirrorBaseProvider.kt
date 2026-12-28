@@ -61,6 +61,12 @@ abstract class WebMirrorBaseProvider(
 
     private data class WebHomeCard(val id: String, val poster: String, val rank: Int? = null)
     private data class WebHomeRow(val title: String, val cards: List<WebHomeCard>)
+    private data class WebHomeMeta(
+        val title: String,
+        val type: String? = null,
+        val year: Int? = null,
+        val score: Double? = null
+    )
 
     private fun baseHeaders(extra: Map<String, String> = emptyMap()): Map<String, String> {
         val map = mutableMapOf(
@@ -142,17 +148,24 @@ abstract class WebMirrorBaseProvider(
         if (rows.isEmpty()) return emptyList()
 
         val uniqueCards = rows.flatMap { it.cards }.distinctBy { it.id }
-        val titles = resolveHomeTitles(uniqueCards)
-        if (titles.isEmpty()) return emptyList()
+        val metas = resolveHomeMetas(uniqueCards)
+        if (metas.isEmpty()) return emptyList()
 
         val out = ArrayList<HomePageList>(rows.size)
         for (row in rows) {
             val isTop10 = row.title.startsWith("Top 10", ignoreCase = true)
             val results = row.cards.mapNotNull { card ->
-                val title = titles[card.id] ?: return@mapNotNull null
-                val display = if (isTop10 && card.rank != null) "${card.rank}. $title" else title
-                newAnimeSearchResponse(display, WebId(card.id).toJson()) {
+                val meta = metas[card.id] ?: return@mapNotNull null
+                val display = if (isTop10 && card.rank != null) "${card.rank}. ${meta.title}" else meta.title
+                // MovieBox-style native card pattern: typed MovieSearchResponse with year/rating.
+                newMovieSearchResponse(
+                    name = display,
+                    url = WebId(card.id).toJson(),
+                    type = if (meta.type == "t") TvType.TvSeries else TvType.Movie
+                ) {
                     posterUrl = card.poster
+                    year = meta.year
+                    score = meta.score?.let { Score.from10(it) }
                 }
             }
             if (results.isNotEmpty()) {
@@ -160,8 +173,8 @@ abstract class WebMirrorBaseProvider(
                     HomePageList(
                         name = row.title,
                         list = results,
-                        // Regular web rows are 16:9 landscape cards; Top 10 rows are portrait posters.
-                        isHorizontalImages = !isTop10
+                        // Same native row style as MovieBoxIN: portrait poster cards.
+                        isHorizontalImages = false
                     )
                 )
             }
@@ -222,11 +235,12 @@ abstract class WebMirrorBaseProvider(
         return rows
     }
 
-    private suspend fun resolveHomeTitles(cards: List<WebHomeCard>): Map<String, String> {
-        val cached = HashMap<String, String>()
+    private suspend fun resolveHomeMetas(cards: List<WebHomeCard>): Map<String, WebHomeMeta> {
+        val cached = HashMap<String, WebHomeMeta>()
         val missing = ArrayList<String>()
         for (card in cards) {
-            val known = NetflixMirrorStorage.getHomeTitle(card.id)
+            val raw = NetflixMirrorStorage.getHomeMeta(card.id)
+            val known = raw?.let { parseHomeMeta(it) }
             if (known != null) cached[card.id] = known else missing.add(card.id)
         }
         if (missing.isEmpty()) return cached
@@ -236,18 +250,54 @@ abstract class WebMirrorBaseProvider(
             missing.map { id ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
-                        val title = fetchPostTitle(id)
-                        if (title != null) id to title else null
+                        val meta = fetchPostMeta(id)
+                        if (meta != null) id to meta else null
                     }
                 }
             }.awaitAll().filterNotNull().toMap()
         }
-        if (fetched.isNotEmpty()) NetflixMirrorStorage.saveHomeTitles(fetched)
+        if (fetched.isNotEmpty()) {
+            NetflixMirrorStorage.saveHomeMetas(fetched.mapValues { (_, m) -> homeMetaToJson(m) })
+            NetflixMirrorStorage.saveHomeTitles(fetched.mapValues { (_, m) -> m.title })
+        }
         cached.putAll(fetched)
+
+        // If a metadata refresh failed for an id that had a cached title from v50, keep the card usable.
+        for (card in cards) {
+            if (!cached.containsKey(card.id)) {
+                NetflixMirrorStorage.getHomeTitle(card.id)?.let { title ->
+                    cached[card.id] = WebHomeMeta(title = title)
+                }
+            }
+        }
         return cached
     }
 
-    private suspend fun fetchPostTitle(id: String): String? = withContext(Dispatchers.IO) {
+    private fun parseHomeMeta(raw: String): WebHomeMeta? {
+        return try {
+            val json = JSONObject(raw)
+            val title = json.optString("title").takeIf { it.isNotBlank() && it != "null" } ?: return null
+            WebHomeMeta(
+                title = title,
+                type = json.optString("type").takeIf { it.isNotBlank() && it != "null" },
+                year = if (json.isNull("year")) null else json.optInt("year").takeIf { it > 0 },
+                score = if (json.isNull("score")) null else json.optDouble("score").takeIf { !it.isNaN() }
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun homeMetaToJson(meta: WebHomeMeta): String {
+        return JSONObject()
+            .put("title", meta.title)
+            .put("type", meta.type ?: JSONObject.NULL)
+            .put("year", meta.year ?: JSONObject.NULL)
+            .put("score", meta.score ?: JSONObject.NULL)
+            .toString()
+    }
+
+    private suspend fun fetchPostMeta(id: String): WebHomeMeta? = withContext(Dispatchers.IO) {
         try {
             val cookie = NetflixMirrorStorage.getWebCookie()
             val builder = Request.Builder()
@@ -263,7 +313,14 @@ abstract class WebMirrorBaseProvider(
                 if (body.isBlank() || !body.trimStart().startsWith("{")) return@use null
                 val json = JSONObject(body)
                 if (json.optString("status") != "y") return@use null
-                json.optString("title").takeIf { it.isNotBlank() && it != "null" }
+                val title = json.optString("title").takeIf { it.isNotBlank() && it != "null" }
+                    ?: return@use null
+                WebHomeMeta(
+                    title = title,
+                    type = json.optString("type").takeIf { it == "m" || it == "t" },
+                    year = json.optString("year").toIntOrNull(),
+                    score = json.optString("match").substringBefore("%").trim().toDoubleOrNull()
+                )
             }
         } catch (_: Throwable) {
             null

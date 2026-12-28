@@ -61,7 +61,7 @@ object NetflixMirrorStorage {
 
     fun getWebCookieTimestamp(): Long = prefs.getLong("web_cookie_ts", 0L)
 
-    // ---- cached display titles for web-home cards (post.php?id=...) ----
+    // ---- cached display metadata for web-home cards (post.php?id=...) ----
     fun getHomeTitle(id: String): String? =
         prefs.getString("home_title_$id", null)?.takeIf { it.isNotBlank() }
 
@@ -70,6 +70,19 @@ object NetflixMirrorStorage {
         val editor = prefs.edit()
         titles.forEach { (id, title) ->
             if (id.isNotBlank() && title.isNotBlank()) editor.putString("home_title_$id", title)
+        }
+        editor.apply()
+    }
+
+    /** JSON metadata {title, type, year, match} for a web-home card. */
+    fun getHomeMeta(id: String): String? =
+        prefs.getString("home_meta_$id", null)?.takeIf { it.isNotBlank() }
+
+    fun saveHomeMetas(metas: Map<String, String>) {
+        if (metas.isEmpty()) return
+        val editor = prefs.edit()
+        metas.forEach { (id, json) ->
+            if (id.isNotBlank() && json.isNotBlank()) editor.putString("home_meta_$id", json)
         }
         editor.apply()
     }
