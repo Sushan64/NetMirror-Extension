@@ -87,6 +87,21 @@ object NetflixMirrorStorage {
         editor.apply()
     }
 
+    // ---- provider-driven hero artwork (billboard) ----
+    fun saveHeroArt(id: String, backdrop: String?, logo: String?) {
+        if (id.isBlank()) return
+        val editor = prefs.edit()
+        if (!backdrop.isNullOrBlank()) editor.putString("hero_bg_$id", backdrop)
+        if (!logo.isNullOrBlank()) editor.putString("hero_logo_$id", logo)
+        editor.apply()
+    }
+
+    fun getHeroBackdrop(id: String): String? =
+        prefs.getString("hero_bg_$id", null)?.takeIf { it.isNotBlank() }
+
+    fun getHeroLogo(id: String): String? =
+        prefs.getString("hero_logo_$id", null)?.takeIf { it.isNotBlank() }
+
     fun clearWebCookie() {
         prefs.edit().remove("web_cookie").remove("web_cookie_ts").apply()
     }

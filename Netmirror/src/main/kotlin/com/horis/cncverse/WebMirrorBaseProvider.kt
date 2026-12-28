@@ -67,6 +67,11 @@ abstract class WebMirrorBaseProvider(
         val year: Int? = null,
         val score: Double? = null
     )
+    private data class WebBillboard(
+        val id: String,
+        val backdrop: String? = null,
+        val logo: String? = null
+    )
 
     private fun baseHeaders(extra: Map<String, String> = emptyMap()): Map<String, String> {
         val map = mutableMapOf(
@@ -151,7 +156,31 @@ abstract class WebMirrorBaseProvider(
         val metas = resolveHomeMetas(uniqueCards)
         if (metas.isEmpty()) return emptyList()
 
-        val out = ArrayList<HomePageList>(rows.size)
+        val billboard = parseWebBillboard(html)
+        val heroMeta = billboard?.let { bb ->
+            metas[bb.id] ?: fetchPostMeta(bb.id)?.also { meta ->
+                NetflixMirrorStorage.saveHomeMetas(mapOf(bb.id to homeMetaToJson(meta)))
+                NetflixMirrorStorage.saveHomeTitles(mapOf(bb.id to meta.title))
+            }
+        }
+
+        val out = ArrayList<HomePageList>(rows.size + 1)
+        if (billboard != null && heroMeta != null) {
+            NetflixMirrorStorage.saveHeroArt(billboard.id, billboard.backdrop, billboard.logo)
+            val heroImage = billboard.backdrop ?: poster(billboard.id)
+            val heroItem = newMovieSearchResponse(
+                name = heroMeta.title,
+                url = WebId(billboard.id).toJson(),
+                type = if (heroMeta.type == "t") TvType.TvSeries else TvType.Movie
+            ) {
+                posterUrl = heroImage
+                year = heroMeta.year
+                score = heroMeta.score?.let { Score.from100(it) }
+            }
+            // Hidden row understood by the patched CloudStream 4.9.1 hero loader.
+            out.add(HomePageList(name = "__hero__", list = listOf(heroItem), isHorizontalImages = false))
+        }
+
         for (row in rows) {
             val isTop10 = row.title.startsWith("Top 10", ignoreCase = true)
             val results = row.cards.mapNotNull { card ->
@@ -189,6 +218,22 @@ abstract class WebMirrorBaseProvider(
             .filter { it.isNotEmpty() && !it.startsWith("ott=") }
             .joinToString("; ")
         return if (stripped.isEmpty()) "ott=$ott" else "$stripped; ott=$ott"
+    }
+
+    private fun parseWebBillboard(html: String): WebBillboard? {
+        val billboardRow = html.indexOf("class=\"billboard-row\"")
+        if (billboardRow < 0) return null
+        val note = html.indexOf("class=\"dlappmsg\"", billboardRow)
+        val end = if (note > billboardRow) note else minOf(html.length, billboardRow + 25000)
+        val part = html.substring(billboardRow, end)
+
+        val id = Regex("class=\"billboard-links[^\"]*\"[^>]*data-post=\"([A-Za-z0-9]+)\"")
+            .find(part)?.groupValues?.get(1) ?: return null
+        val backdrop = Regex("<img class=\"hero[^\"]*\"[^>]*src=\"([^\"]+)\"")
+            .find(part)?.groupValues?.get(1)?.takeIf { it.startsWith("http") }
+        val logo = Regex("<img[^>]*class=\"title-logo\"[^>]*src=\"([^\"]+)\"")
+            .find(part)?.groupValues?.get(1)?.takeIf { it.startsWith("http") }
+        return WebBillboard(id = id, backdrop = backdrop, logo = logo)
     }
 
     private fun parseWebHomeRows(html: String): List<WebHomeRow> {
@@ -400,7 +445,8 @@ abstract class WebMirrorBaseProvider(
         return if (isSeries) {
             newTvSeriesLoadResponse(title, url, TvType.TvSeries, episodesOut) {
                 posterUrl = poster(id)
-                backgroundPosterUrl = "$IMG_BASE/poster/1920/$id.jpg"
+                backgroundPosterUrl = NetflixMirrorStorage.getHeroBackdrop(id) ?: poster(id)
+                logoUrl = NetflixMirrorStorage.getHeroLogo(id)
                 plot = data.desc
                 year = data.year?.toIntOrNull()
                 tags = genre?.takeIf { it.isNotEmpty() } ?: data.thismovieis?.split(",")?.map(String::trim)?.filter(String::isNotEmpty)
@@ -412,7 +458,8 @@ abstract class WebMirrorBaseProvider(
         } else {
             newMovieLoadResponse(title, url, TvType.Movie, WebLoadData(title, id).toJson()) {
                 posterUrl = poster(id)
-                backgroundPosterUrl = "$IMG_BASE/poster/1920/$id.jpg"
+                backgroundPosterUrl = NetflixMirrorStorage.getHeroBackdrop(id) ?: poster(id)
+                logoUrl = NetflixMirrorStorage.getHeroLogo(id)
                 plot = data.desc
                 year = data.year?.toIntOrNull()
                 tags = genre
