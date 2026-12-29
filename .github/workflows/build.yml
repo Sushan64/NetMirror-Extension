@@ -69,17 +69,7 @@ jobs:
         run: |
           cd src
           find . -name "*.cs3" -exec cp {} ../builds/ \;
-          if [ -f build/plugins.json ]; then
-            cp build/plugins.json ../builds/plugins.json
-            # Point the generated manifest at this fork instead of upstream Sushan64 URLs.
-            sed -i \
-              -e 's#https://github.com/Sushan64/NetMirror-Extension.git#https://github.com/benzntech/NetMirror-Extension#g' \
-              -e 's#https://raw.githubusercontent.com/Sushan64/NetMirror-Extension.git/builds/Netmirror.cs3#https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/Netmirror.cs3#g' \
-              -e 's#https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/master/Netmirror/logo.jpeg#https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/Netmirror/logo.jpeg#g' \
-              ../builds/plugins.json
-          else
-            echo "plugins.json not found, skipping"
-          fi
+          cp build/plugins.json ../builds/ 2>/dev/null || echo "plugins.json not found, skipping"
 
       - name: Commit and push to builds branch
         run: |
