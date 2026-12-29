@@ -165,7 +165,7 @@ abstract class WebMirrorBaseProvider(
         }
 
         val out = ArrayList<HomePageList>(rows.size + 1)
-        if (billboard != null && heroMeta != null) {
+        if (billboard != null && heroMeta != null && hasPatchedHeroSupport()) {
             NetflixMirrorStorage.saveHeroArt(billboard.id, billboard.backdrop, billboard.logo)
             val heroImage = billboard.backdrop ?: poster(billboard.id)
             val heroItem = newMovieSearchResponse(
@@ -218,6 +218,19 @@ abstract class WebMirrorBaseProvider(
             .filter { it.isNotEmpty() && !it.startsWith("ott=") }
             .joinToString("; ")
         return if (stripped.isEmpty()) "ott=$ott" else "$stripped; ott=$ott"
+    }
+
+    /**
+     * The hidden "__hero__" row is only understood by the patched CloudStream 4.9.1 core.
+     * Stock CloudStream must never receive that row, otherwise it would render as a normal row.
+     */
+    private fun hasPatchedHeroSupport(): Boolean {
+        return try {
+            Class.forName("com.lagradost.cloudstream3.ui.home.HomeViewModel")
+                .declaredFields.any { it.name == "HERO_ROW_NAME" }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun parseWebBillboard(html: String): WebBillboard? {
