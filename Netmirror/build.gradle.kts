@@ -1,5 +1,5 @@
-// use an integer for version numbers
-version = 47
+﻿// use an integer for version numbers
+version = 54
 
 android {
     buildFeatures {
@@ -17,7 +17,7 @@ cloudstream {
     language = "hi"
     // All of these properties are optional, you can safely remove them
 
-    description = "Netflix, PrimeVideo, Disney+ Hotstar Contents in Multiple Languages"
+    description = "Netflix, PrimeVideo, Disney+ Hotstar via the live web chain (v54)"
     authors = listOf("Sushan64")
 
     /**
@@ -35,3 +35,4 @@ cloudstream {
 
     iconUrl = "https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/master/Netmirror/logo.jpeg"
 }
+

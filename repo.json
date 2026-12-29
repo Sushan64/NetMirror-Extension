@@ -1,0 +1,8 @@
+{
+  "name": "NetMirror (benzntech)",
+  "description": "Netflix, PrimeVideo, Disney+ Hotstar via the live web chain (v54)",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/plugins.json"
+  ]
+}

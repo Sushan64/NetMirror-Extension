@@ -11,9 +11,11 @@ Cloud Stream ( To install : [View Docs](https://recloudstream.github.io/csdocs/)
 
 ### To Install Repo
 
-1) Manual Install (Copy and Paste in add Repo of Cloud Stream) :
+1) Manual Install (Copy and Paste in add Repo of Cloud Stream). `v54.json` is the pinned, cache-safe manifest; `repo.json` tracks the latest build:
 
-        https://raw.githubusercontent.com/Sushan64/NetMirror-Extension/refs/heads/builds/Netflix.json
+        https://raw.githubusercontent.com/benzntech/NetMirror-Extension/builds/v54.json
+
+> **v54 web-chain build:** the old NewTV API (`tv.imgcdn.kim`) is dead, so this extension uses the live web chain (`net11.cc` → `net90.cc` → `mXX.makhi23.top` CDN). The first time a provider needs an authenticated request, CloudStream opens a one-time login WebView; after signing in there, the session cookies are stored on the device and reused. If a TV WebView cannot get past the browser check, save a signed-in browser's raw `Cookie` header (containing `t_hash_p` and `user_token`) to `Android/data/com.lagradost.cloudstream3/files/netmirror_cookie.txt`; v54 imports it into private prefs and removes the file. The home screen mirrors the real net11.cc rows and card order using MovieBoxIN's native card pattern: typed movie/series cards, year and rating, portrait posters; metadata is resolved once and cached. On a CloudStream build with provider-driven hero support, the net11.cc billboard backdrop/logo is also used for the hero; stock CloudStream falls back to its normal hero.
 
 ### License
 [![GNU GPLv3 Image](https://www.gnu.org/graphics/gplv3-127x51.png)](http://www.gnu.org/licenses/gpl-3.0.en.html)
